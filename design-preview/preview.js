@@ -1,9 +1,5 @@
 /* Review wrapper only. The application's inline scripts are copied unchanged. */
 const frame = document.getElementById('app');
-const viewport = document.getElementById('viewport');
-const scenario = document.getElementById('scenario');
-viewport.addEventListener('change', () => { frame.style.width = viewport.value + 'px'; });
-scenario.addEventListener('change', () => frame.contentWindow.foxDesignPreview.show(scenario.value));
 
 async function loadPreview() {
   const response = await fetch('../index.html');
@@ -25,6 +21,7 @@ async function loadPreview() {
   doc.head.append(sheet);
   const sandbox = doc.createElement('script');
   sandbox.src = 'design-preview/preview-data.js';
+  sandbox.dataset.scenario = new URLSearchParams(location.search).get('state') || 'default';
   doc.body.append(sandbox);
   // Presentation-only substitutions. IDs, data attributes and controls stay intact.
   doc.querySelector('.preparations-title').textContent = 'Заготовки';
@@ -33,14 +30,9 @@ async function loadPreview() {
   doc.getElementById('banqPrev').setAttribute('aria-label', 'Предыдущий месяц');
   doc.getElementById('banqNext').setAttribute('aria-label', 'Следующий месяц');
   frame.srcdoc = '<!doctype html>\n' + doc.documentElement.outerHTML;
-  frame.addEventListener('load', () => {
-    frame.contentWindow.foxDesignPreview.show(scenario.value);
-    document.documentElement.dataset.ready = 'true';
-  }, { once: true });
 }
 loadPreview().catch(error => {
   const message = document.createElement('p');
-  message.className = 'review-error';
   message.textContent = error.message;
-  document.querySelector('.stage').replaceChildren(message);
+  frame.replaceWith(message);
 });
