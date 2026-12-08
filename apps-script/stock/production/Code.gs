@@ -1080,6 +1080,11 @@ function doPost(e) {
 
     auth = authorizeRequest_(e.parameter || {});
     assertTelegramActionAllowed_(action, auth);
+    if (action === 'foxEarningsMonth' || action === 'foxEarningsSave') {
+      if (auth.venue !== 'fox' || !e.parameter.telegramInitData || !telegramRouteConfig_(e.parameter).botToken) throw new Error('Требуется вход через Telegram FO’X.');
+      return textOutput_({ok:true, days:foxCalendarEarnings_(action, e.parameter, auth.userId)});
+    }
+
 
     // Old receipt jobs persist PDFs/results in Drive and Sheets. The temporary
     // document release intentionally accepts only the cache-bound routes.
@@ -6552,4 +6557,64 @@ function getBanquetReserveSummaries_() {
 function getOneBanquetReserveSummary_(banquetId) {
   const map = getBanquetReserveSummaries_();
   return map[String(banquetId)] || { banquetId:String(banquetId), recognized:false, matchedCount:0, ignoredCount:0, unknownCount:0, pendingPositions:0, orderedPositions:0, orderSent:false, orderSentAt:'', items:[], unknownItems:[] };
+}
+
+// Personal earnings ledger, one row per employee and shift date.
+function foxCalendarEarnings_(action, p, userId) {
+  const month = String(p.month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !userId) throw new Error('Неверный месяц или сотрудник.');
+  const ledgerId = PropertiesService.getScriptProperties().getProperty('FOX_EARNINGS_SPREADSHEET_ID');
+  if (!ledgerId) throw new Error('Хранилище заработка FO’X ещё не подключено.');
+  const db = SpreadsheetApp.openById(ledgerId);
+  const name = 'FOX_Заработок';
+  const save = action === 'foxEarningsSave';
+  const lock = save ? LockService.getScriptLock() : null;
+  if (lock) lock.waitLock(10000);
+  try {
+    let sheet = db.getSheetByName(name);
+    const rows = sheet && sheet.getLastRow() > 1 ? sheet.getRange(2,1,sheet.getLastRow()-1,7).getValues() : [];
+    const key = 'tg:' + userId;
+    if (save) {
+      const date = String(p.date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.slice(0,7) !== month ||
+          new Date(date+'T12:00:00Z').toISOString().slice(0,10) !== date) throw new Error('Неверная дата.');
+      const hasFine = p.fines !== undefined;
+      const fields = ['received','bar','revenue'];
+      if (p.restaurant !== undefined) fields.push('restaurant');
+      if (hasFine) fields.push('fines');
+      const values = fields.map(function(field) {
+        if (!/^\d{1,9}(?:\.\d{1,2})?$/.test(String(p[field]))) throw new Error('Проверьте суммы.');
+        return Number(p[field]);
+      });
+      const amounts = values.slice(0,3);
+      if (p.restaurant !== undefined) amounts.push(Number(p.restaurant));
+      const fine = hasFine ? Number(p.fines) : 0;
+      if (amounts.length === 4 && hasFine) amounts.push(fine);
+      if (amounts[1] > amounts[0]) throw new Error('Бар получил больше суммы чаевых.');
+      if (!sheet) {
+        sheet = db.insertSheet(name);
+        sheet.appendRow(['Сотрудник','День','Получил','Отдал бару','Выручка','От ресторана','Штрафы']);
+      }
+      const dateKey = 'day:' + date;
+      const index = rows.findIndex(function(r){return r[0] === key && r[1] === dateKey;});
+      const row = [key,dateKey].concat(amounts);
+      if (index < 0) { row[5] = Number(p.restaurant || 0); row[6] = fine; sheet.appendRow(row); rows.push(row); }
+      else {
+        sheet.getRange(index+2,3,1,amounts.length).setValues([amounts]);
+        rows[index].splice(2,amounts.length,...amounts);
+        if (hasFine && p.restaurant === undefined) {
+          sheet.getRange(index+2,7,1,1).setValues([[fine]]);
+          rows[index][6] = fine;
+        }
+      }
+      SpreadsheetApp.flush();
+    }
+    const days = {};
+    rows.forEach(function(r) {
+      if (r[0] === key && String(r[1]).startsWith('day:'+month+'-')) {
+        days[String(r[1]).slice(4)] = {received:r[2],bar:r[3],revenue:r[4],restaurant:Number(r[5]||0),fines:Number(r[6]||0)};
+      }
+    });
+    return days;
+  } finally { if (lock) lock.releaseLock(); }
 }

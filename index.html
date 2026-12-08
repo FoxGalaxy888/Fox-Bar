@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="shared/document-scanner/scanner.css">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script defer src="fox-calendar-earnings.js"></script>
 <script src="shared/document-scanner/geometry.js"></script>
 <script src="shared/document-scanner/document-scanner.js?v=15.16.4"></script>
 <style>
@@ -538,6 +539,21 @@ body.mode-cash-report #backBtn{display:inline-flex}
   .cash-prepayment{grid-template-columns:1fr 1fr}.cash-prepayment select{grid-column:1/-1}.cash-prepayment .cash-row-remove{grid-column:2;grid-row:1}}
 
 </style>
+<style>
+.earnings {margin:12px 0}
+.earnings-summary {display:grid;grid-template-columns:1fr 1.15fr;gap:8px;margin-bottom:8px}
+.earnings-summary > * {margin:0;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.earnings-summary strong {display:block;font-size:clamp(18px,5vw,25px);margin-top:5px}
+.earnings-summary dl {display:grid;grid-template-columns:auto 1fr;gap:4px;font-size:12px}
+.earnings-summary dd {margin:0;text-align:right}
+#earn-dialog {background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:16px;width:min(85vw,360px)}
+#earn-dialog::backdrop {background:#0009}
+#earn-form label,#earn-form input {display:block;width:100%;margin-bottom:8px;box-sizing:border-box}
+#earn-form input {font:inherit;padding:8px}
+.cal-day[data-earning] {min-width:0;padding:3px 0 11px}
+.cal-day[data-earning]::before {content:attr(data-earning);display:block;font-size:clamp(8px,2.4vw,12px);line-height:1.2;overflow-wrap:anywhere;order:1}
+.cal-day[data-earning] {display:flex;flex-direction:column;justify-content:center;align-items:center}
+</style>
 </head>
 <body class="mode-hub">
 
@@ -628,6 +644,24 @@ body.mode-cash-report #backBtn{display:inline-flex}
     <div class="banq-month" id="banqMonth"></div>
     <button class="icon-btn" id="banqNext" type="button">›</button>
   </div>
+  <section class="earnings" aria-label="Заработок за месяц">
+    <div class="earnings-summary"><div><small>Всего заработано</small><strong id="earn-total">—</strong></div>
+      <dl><dt>Чаевые</dt><dd id="earn-tips">—</dd><dt>От ресторана</dt><dd id="earn-restaurant">—</dd><dt>Штрафы</dt><dd id="earn-fines">—</dd></dl></div>
+    <button class="small-btn" id="earn-open" type="button">＋ Чаевые</button>
+    <small id="earn-status" role="status"></small>
+  </section>
+  <dialog id="earn-dialog"><form id="earn-form">
+    <h3 id="earn-title">Чаевые за смену</h3>
+    <label>Дата смены<input name="shiftDate" type="date" required></label>
+    <label>Получил чаевых, ₽<input name="received" type="number" step="0.01" min="0" required></label>
+    <label>Отдал бару, ₽<input name="bar" type="number" step="0.01" min="0" required></label>
+    <label>Выручка за смену, ₽<input name="revenue" type="number" step="0.01" min="0" required></label>
+    <label>От ресторана, ₽<input name="restaurant" type="number" step="0.01" min="0" required></label>
+    <label>Штрафы, ₽<input name="fines" type="number" step="0.01" min="0" required></label>
+    <p id="earn-calc"></p><p id="earn-message" role="status"></p>
+    <button type="button" class="small-btn" id="earn-close">Закрыть</button>
+    <button type="submit" class="small-btn">Сохранить</button>
+  </form></dialog>
   <div class="calendar" id="banqCalendar"></div>
   <div class="banq-comment" id="dayScheduleCard" hidden></div>
 
@@ -2019,6 +2053,7 @@ function renderBanqCalendar(){
     const btn=document.createElement('button');
     btn.type='button';
     btn.className='cal-day';
+    btn.dataset.date=iso;
     if(d.getMonth()!==month) btn.classList.add('muted');
     if(iso===todayIso) btn.classList.add('today');
     if(iso===selectedBanqDate) btn.classList.add('selected');
@@ -2038,6 +2073,7 @@ function renderBanqCalendar(){
     };
     cal.appendChild(btn);
   }
+  document.dispatchEvent(new Event('fox-calendar-rendered'));
 }
 function renderBanqDay(){
   const list=document.getElementById('banqList');
